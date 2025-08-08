@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>M-Space Blaster</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    canvas {
+      display: block;
+      background-color: #111;
+    }
+  </style>
+</head>
+<body>
+
+<!-- 🎵 Background Music -->
+<audio id="bgMusic" loop>
+  <source src="background_music.mp3.mp3" type="audio/mpeg">
+  Your browser does not support the audio element.
+</audio>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  const player = {
+    x: canvas.width / 2,
+    y: canvas.height - 80,
+    radius: 30,
+    speed: 5
+  };
+
+  const keys = {};
+  const bullets = [];
+  const asteroids = [];
+  const explosions = [];
+  let score = 0;
+  let gameOver = false;
+  let highScore = localStorage.getItem("highScore") || 0;
+  
+  let gameStarted = false; // ✅ New flag for start screen
+
+  const bgMusic = document.getElementById("bgMusic");
+
+  const stars = [];
+  const starCount = 100;
+  for (let i = 0; i < starCount; i++) {
+    stars.push({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      radius: Math.random() * 1.5,
+      speed: 0.3 + Math.random() * 0.7
+    });
+  }
+
+  function drawStars() {
+    ctx.fillStyle = "white";
+    stars.forEach(star => {
+      ctx.beginPath();
+      ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
+      ctx.fill();
+      star.y += star.speed;
+      if (star.y > canvas.height) {
+        star.y = 0;
+        star.x = Math.random() * canvas.width;
+      }
+    });
+  }
+
+  let asteroidBaseSpeed = 2;
+
+  const spaceshipImg = new Image();
+  spaceshipImg.src = "spaceship_transparent.png";
+
+  const asteroidImg = new Image();
+  asteroidImg.src = "asteroid_transparent1.png";
+
+  let lastControlMethod = "mouse";
+  let mouseX = player.x;
+  let mouseY = player.y;
+
+  // ✅ Start game when clicking or pressing a key from start screen
+  window.addEventListener("keydown", (e) => {
+    if (!gameStarted) {
+      gameStarted = true;
+      return;
+    }
+    keys[e.code] = true;
+    lastControlMethod = "keyboard";
+    if (gameOver) restartGame();
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys[e.code] = false;
+  });
+
+  canvas.addEventListener("mousemove", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = e.clientX - rect.left;
+    mouseY = e.clientY - rect.top;
+    lastControlMethod = "mouse";
+  });
+
+  let canShoot = true;
+  function shoot() {
+    if (gameOver) return;
+    bullets.push({
+      x: player.x,
+      y: player.y,
+      radius: 5,
+      speed: 7,
+      color: "red"
+    });
+  }
+
+  canvas.addEventListener("click", () => {
+    if (!gameStarted) {
+      gameStarted = true;
+      return;
+    }
+    if (gameOver) {
+      restartGame();
+    } else {
+      shoot();
+    }
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space" && canShoot) {
+      shoot();
+      canShoot = false;
+      setTimeout(() => canShoot = true, 200);
+    }
+  });
+
+  function drawPlayer() {
+    ctx.drawImage(spaceshipImg, player.x - player.radius, player.y - player.radius, player.radius * 2, player.radius * 2);
+  }
+
+  function updatePlayer() {
+    const speed = player.speed;
+    if (lastControlMethod === "keyboard") {
+      if ((keys["ArrowLeft"] || keys["KeyA"]) && player.x - player.radius > 0) {
+        player.x -= speed;
+      }
+      if ((keys["ArrowRight"] || keys["KeyD"]) && player.x + player.radius < canvas.width) {
+        player.x += speed;
+      }
+      if ((keys["ArrowUp"] || keys["KeyW"]) && player.y - player.radius > 0) {
+        player.y -= speed;
+      }
+      if ((keys["ArrowDown"] || keys["KeyS"]) && player.y + player.radius < canvas.height) {
+        player.y += speed;
+      }
+    } else if (lastControlMethod === "mouse") {
+      const lerp = 0.15;
+      player.x += (mouseX - player.x) * lerp;
+      player.y += (mouseY - player.y) * lerp;
+    }
+  }
+
+  function drawBullets() {
+    bullets.forEach((bullet, index) => {
+      bullet.y -= bullet.speed;
+      ctx.beginPath();
+      ctx.arc(bullet.x, bullet.y, bullet.radius, 0, Math.PI * 2);
+      ctx.fillStyle = bullet.color;
+      ctx.fill();
+      ctx.closePath();
+      if (bullet.y < 0) bullets.splice(index, 1);
+    });
+  }
+
+  function spawnAsteroid() {
+    if (!gameOver && gameStarted) {
+      const size = 20 + Math.random() * 20;
+      let speed = asteroidBaseSpeed + Math.random() * 3;
+      if (score >= 100) {
+        speed = 5 + Math.random() * 3;
+      }
+      asteroids.push({
+        x: Math.random() * (canvas.width - size),
+        y: -size,
+        size: size,
+        speed: speed
+      });
+    }
+  }
+
+  function drawAsteroids() {
+    asteroids.forEach((asteroid, index) => {
+      asteroid.y += asteroid.speed;
+      ctx.drawImage(asteroidImg, asteroid.x - asteroid.size, asteroid.y - asteroid.size, asteroid.size * 2, asteroid.size * 2);
+      if (asteroid.y > canvas.height) asteroids.splice(index, 1);
+    });
+  }
+
+  function createExplosion(x, y) {
+    for (let i = 0; i < 15; i++) {
+      explosions.push({
+        x,
+        y,
+        radius: 2 + Math.random() * 3,
+        color: `hsl(${Math.random() * 60}, 100%, 50%)`,
+        dx: (Math.random() - 0.5) * 4,
+        dy: (Math.random() - 0.5) * 4,
+        life: 30
+      });
+    }
+  }
+
+  function drawExplosions() {
+    explosions.forEach((exp, index) => {
+      ctx.beginPath();
+      ctx.arc(exp.x, exp.y, exp.radius, 0, Math.PI * 2);
+      ctx.fillStyle = exp.color;
+      ctx.fill();
+      ctx.closePath();
+      exp.x += exp.dx;
+      exp.y += exp.dy;
+      exp.life--;
+      if (exp.life <= 0) {
+        explosions.splice(index, 1);
+      }
+    });
+  }
+
+  function detectCollisions() {
+    bullets.forEach((bullet, bIndex) => {
+      asteroids.forEach((asteroid, aIndex) => {
+        const dx = bullet.x - asteroid.x;
+        const dy = bullet.y - asteroid.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance < bullet.radius + asteroid.size) {
+          createExplosion(asteroid.x, asteroid.y);
+          bullets.splice(bIndex, 1);
+          asteroids.splice(aIndex, 1);
+          score += 5;
+        }
+      });
+    });
+
+    asteroids.forEach((asteroid) => {
+      const dx = player.x - asteroid.x;
+      const dy = player.y - asteroid.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      if (distance < player.radius + asteroid.size) {
+        createExplosion(player.x, player.y);
+        endGame();
+      }
+    });
+  }
+
+  function drawScore() {
+    ctx.fillStyle = "white";
+    ctx.font = "20px Arial";
+    ctx.fillText("Score: " + score, 60, 40);
+  }
+
+  function drawGameOver() {
+    ctx.fillStyle = "white";
+    ctx.font = "50px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2 - 40);
+    ctx.font = "30px Arial";
+    ctx.fillText("Your Score: " + score, canvas.width / 2, canvas.height / 2);
+    ctx.fillText("Best Score: " + highScore, canvas.width / 2, canvas.height / 2 + 40);
+    ctx.fillText("Click, Space, or Arrow Keys to Restart", canvas.width / 2, canvas.height / 2 + 100);
+  }
+
+  function drawStartScreen() {
+    ctx.fillStyle = "white";
+    ctx.textAlign = "center";
+    ctx.font = "50px Arial";
+    ctx.fillText("M-Space Blaster", canvas.width / 2, canvas.height / 2 - 120);
+    ctx.font = "20px Arial";
+    ctx.fillText("Controls:", canvas.width / 2, canvas.height / 2 - 60);
+    ctx.fillText("Mouse: Move the spaceship by moving the mouse, click to shoot", canvas.width / 2, canvas.height / 2 - 30);
+    ctx.fillText("Keyboard: Arrow Keys / WASD to move, Space to shoot", canvas.width / 2, canvas.height / 2);
+    ctx.fillText("Gameplay Tip: At 100 points, asteroids will fall faster!", canvas.width / 2, canvas.height / 2 + 40);
+    ctx.fillText("Help me to explode this asteroids!", canvas.width / 2, canvas.height / 2 + 70);
+    ctx.font = "25px Arial";
+    ctx.fillText("Press any key or click to start", canvas.width / 2, canvas.height / 2 + 120);
+  }
+  let blinkTimer = 0;
+  let showShip = true;
+
+  function drawStartScreen() {
+    ctx.fillStyle = "white";
+    ctx.textAlign = "center";
+    ctx.font = "50px Arial";
+    ctx.fillText("M-SPACE BLASTER", canvas.width / 2, canvas.height / 2 - 160);
+
+    // Blink effect for spaceship
+    blinkTimer++;
+    if (blinkTimer % 50 === 0) {
+      showShip = !showShip;
+    }
+    if (showShip && spaceshipImg.complete) {
+      ctx.drawImage(spaceshipImg,
+        canvas.width / 2 - 40,
+        canvas.height / 2 - 120,
+        80,
+        80
+      );
+    }
+
+    ctx.font = "20px Arial";
+    ctx.fillText("CONTROLS:", canvas.width / 2, canvas.height / 2 - 20);
+    ctx.fillText("MOUSE: Move the spaceship by moving the mouse, click to shoot", canvas.width / 2, canvas.height / 2 + 10);
+    ctx.fillText("KEYBOARD: Arrow Keys / WASD to move, Space to shoot", canvas.width / 2, canvas.height / 2 + 40);
+    ctx.fillText("GAME MECHANICS: Destroy Asteroids to earn points, at 100 points the asteroids fall faster", canvas.width / 2, canvas.height / 2 + 70);
+    ctx.fillText("Power-up increase your firepower, and lastly Colliding with an asteroid ends the game.", canvas.width / 2, canvas.height / 2 + 100);
+
+    ctx.font = "25px Arial";
+    ctx.fillText("Press any key or click to start", canvas.width / 2, canvas.height / 2 + 150);
+  }
+
+
+  function endGame() {
+    gameOver = true;
+    bgMusic.pause();
+    bgMusic.currentTime = 0;
+    if (score > highScore) {
+      highScore = score;
+      localStorage.setItem("highScore", highScore);
+    }
+  }
+
+  function restartGame() {
+    score = 0;
+    gameOver = false;
+    asteroidBaseSpeed = 2;
+    asteroids.length = 0;
+    bullets.length = 0;
+    explosions.length = 0;
+    player.x = canvas.width / 2;
+    player.y = canvas.height - 80;
+    gameStarted = false; // ✅ Back to start screen
+  }
+
+  function gameLoop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawStars();
+
+    if (!gameStarted) {
+      drawStartScreen();
+    } else if (!gameOver) {
+      if (bgMusic.paused) {
+        bgMusic.play().catch(() => {});
+      }
+      updatePlayer();
+      drawPlayer();
+      drawBullets();
+      drawAsteroids();
+      drawExplosions();
+      detectCollisions();
+      drawScore();
+    } else {
+      drawGameOver();
+    }
+    requestAnimationFrame(gameLoop);
+  }
+
+  setInterval(spawnAsteroid, 1200);
+  gameLoop();
+</script>
+
+
+</body>
+</html>
